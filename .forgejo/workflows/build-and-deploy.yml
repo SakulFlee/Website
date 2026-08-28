@@ -1,0 +1,63 @@
+name: build-and-deploy
+
+on:
+  push:
+    branches: [main]
+    tags: ['*']
+  workflow_dispatch:
+
+jobs:
+  build-and-push:
+    runs-on: ubuntu-latest
+    env:
+      FORGEJO_REGISTRY: forgejo-http.forgejo.svc.cluster.local:3000
+      OCI_PUSH_TOKEN: ${{ secrets.OCI_PUSH_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Buildah
+        run: apt-get update && apt-get install -y buildah
+
+      - name: Configure Buildah storage
+        run: |
+          mkdir -p /etc/containers /tmp/buildah-{root,runroot}
+          cat > /etc/containers/storage.conf <<'EOF'
+          [storage]
+          driver = "vfs"
+          graphroot = "/tmp/buildah-root"
+          runroot = "/tmp/buildah-runroot"
+          EOF
+
+      - name: Create auth config
+        run: |
+          AUTH=$(printf '%s:%s' 'sakulflee' "$OCI_PUSH_TOKEN" | base64 -w0)
+          printf '{"auths":{"%s":{"auth":"%s"}}}' "$FORGEJO_REGISTRY" "$AUTH" > /tmp/auth.json
+
+      - name: Build image
+        run: |
+          TAG="${{ github.ref_type == 'tag' && github.ref_name || 'latest' }}"
+          echo "Building tag: $TAG"
+          echo "TAG=$TAG" >> "$GITHUB_ENV"
+          buildah bud --storage-driver vfs --isolation chroot -t "website:$TAG" -f Dockerfile .
+
+      - name: Push image
+        run: |
+          buildah push --storage-driver vfs --authfile /tmp/auth.json --tls-verify=false "website:${{ env.TAG }}" "docker://$FORGEJO_REGISTRY/sakulflee/website:${{ env.TAG }}"
+
+  create-release:
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    needs: [build-and-push]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Create Forgejo release
+        uses: https://codeberg.org/forgejo/forgejo-release@v2
+        with:
+          direction: upload
+          tag: ${{ github.ref_name }}
+          title: "Release ${{ github.ref_name }}"
+          release-notes: "Automatic release from Forgejo Actions run #${{ github.run_number }}"
+          skip-assets: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
