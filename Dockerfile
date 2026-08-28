@@ -1,5 +1,5 @@
 # Stage 1: Build
-FROM node:lts-alpine AS build
+FROM docker.io/library/node:lts-alpine AS build
 WORKDIR /app
 COPY package*.json ./
 RUN npm install
@@ -7,7 +7,7 @@ COPY . .
 RUN npm run build
 
 # Stage 2: Runtime
-FROM nginx:alpine
+FROM docker.io/library/nginx:alpine
 # Copy the build output from Astro 
 COPY --from=build /app/dist /usr/share/nginx/html
 EXPOSE 80
