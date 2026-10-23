@@ -21,6 +21,7 @@ jobs:
           echo "Building tag: $TAG"
           echo "TAG=$TAG" >> "$GITHUB_ENV"
           docker build --tag "website:$TAG" --file Dockerfile .
+          docker tag "website:$TAG" "$FORGEJO_REGISTRY/sakulflee/website:$TAG"
 
       - name: Push image
         run: |
