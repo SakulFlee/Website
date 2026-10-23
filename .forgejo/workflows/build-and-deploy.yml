@@ -8,41 +8,26 @@ on:
 
 jobs:
   build-and-push:
-    runs-on: ubuntu-latest
+    runs-on: docker
     env:
-      FORGEJO_REGISTRY: forgejo-http.forgejo.svc.cluster.local:3000
+      FORGEJO_REGISTRY: forgejo.sakul-flee.de
       OCI_PUSH_TOKEN: ${{ secrets.OCI_PUSH_TOKEN }}
     steps:
       - uses: actions/checkout@v7
-
-      - name: Install Buildah
-        run: apt-get update && apt-get install -y buildah
-
-      - name: Configure Buildah storage
-        run: |
-          mkdir -p /etc/containers /tmp/buildah-{root,runroot}
-          cat > /etc/containers/storage.conf <<'EOF'
-          [storage]
-          driver = "vfs"
-          graphroot = "/tmp/buildah-root"
-          runroot = "/tmp/buildah-runroot"
-          EOF
-
-      - name: Create auth config
-        run: |
-          AUTH=$(printf '%s:%s' 'sakulflee' "$OCI_PUSH_TOKEN" | base64 -w0)
-          printf '{"auths":{"%s":{"auth":"%s"}}}' "$FORGEJO_REGISTRY" "$AUTH" > /tmp/auth.json
 
       - name: Build image
         run: |
           TAG="${{ github.ref_type == 'tag' && github.ref_name || 'latest' }}"
           echo "Building tag: $TAG"
           echo "TAG=$TAG" >> "$GITHUB_ENV"
-          buildah bud --storage-driver vfs --isolation chroot -t "website:$TAG" -f Dockerfile .
+          docker build --tag "website:$TAG" --file Dockerfile .
 
       - name: Push image
         run: |
-          buildah push --storage-driver vfs --authfile /tmp/auth.json --tls-verify=false "website:${{ env.TAG }}" "docker://$FORGEJO_REGISTRY/sakulflee/website:${{ env.TAG }}"
+          export DOCKER_CONFIG=$(mktemp -d)
+          trap 'rm -rf "$DOCKER_CONFIG"' EXIT
+          echo "$OCI_PUSH_TOKEN" | docker login --username sakulflee --password-stdin "$FORGEJO_REGISTRY"
+          docker push "$FORGEJO_REGISTRY/sakulflee/website:${{ env.TAG }}"
 
   create-release:
     if: github.ref_type == 'tag'
