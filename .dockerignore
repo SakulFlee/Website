@@ -1,0 +1,7 @@
+.git
+.forgejo
+.gitlab-ci.yml
+node_modules
+dist
+.astro
+npm-debug.log*
